@@ -1,7 +1,7 @@
 // Site settings. Edit these, then save the file on GitHub; the page picks them up on the next load.
 window.RENTAL_CONFIG = {
   // Address of the booking backend (the Cloudflare Worker). Filled in after the Worker is created.
-  apiBase: "",
+  apiBase: "https://smartinfotec-rentals.ashishlalani.workers.dev",
 
   business: "SmartInfoTec Rentals",
   car: "2020 BMW Z4",
