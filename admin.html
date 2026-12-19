@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Manage rentals</title>
+<script src="config.js"></script>
+<style>
+  :root { --ink:#101418; --muted:#5b6672; --line:#e3e7ec; --bg:#f6f7f9; --accent:#0b5fff; --bad:#c62828; --ok:#1b7f3a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: var(--ink); color: #fff; padding: 16px 20px; font-weight: 700; }
+  main { max-width: 1000px; margin: 0 auto; padding: 20px; }
+  .box { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  input, button, textarea { font: inherit; }
+  input[type=password], input[type=date], input[type=text] { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; cursor: pointer; }
+  button.ghost { background: #fff; color: var(--bad); border: 1px solid #f0c7c7; }
+  button:disabled { opacity: .5; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+  .row label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
+  .tag { font-size: 12px; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+  .confirmed { background: #e7f6ec; color: var(--ok); }
+  .pending { background: #fff6e0; color: #8a5a00; }
+  .block { background: #eef0f3; color: #44505c; }
+  .cancelled, .expired, .conflict { background: #fbeaea; color: var(--bad); }
+  .msg { font-size: 14px; margin-top: 8px; }
+  .err { color: var(--bad); }
+  .muted { color: var(--muted); font-size: 13px; }
+  .stats { display: flex; gap: 24px; flex-wrap: wrap; }
+  .stats b { font-size: 22px; display: block; }
+  .tabs button { background: #fff; color: var(--ink); border: 1px solid var(--line); margin-right: 6px; }
+  .tabs button.on { background: var(--ink); color: #fff; }
+</style>
+</head>
+<body>
+<header id="hdr">Manage rentals</header>
+<main>
+  <div class="box" id="login">
+    <h2>Sign in</h2>
+    <form class="row" id="loginForm">
+      <label>Admin password <input type="password" id="pw" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+    </form>
+    <div class="msg err" id="loginMsg"></div>
+  </div>
+
+  <div id="app" hidden>
+    <div class="box">
+      <div class="stats">
+        <div><b id="st-up">0</b><span class="muted">upcoming bookings</span></div>
+        <div><b id="st-days">0</b><span class="muted">booked days ahead</span></div>
+        <div><b id="st-rev">$0</b><span class="muted">upcoming revenue</span></div>
+      </div>
+    </div>
+
+    <div class="box">
+      <h2>Block dates (maintenance, personal use)</h2>
+      <form class="row" id="blockForm">
+        <label>From <input type="date" id="bStart" required></label>
+        <label>Through <input type="date" id="bEnd" required></label>
+        <label>Note <input type="text" id="bNote" maxlength="200" placeholder="optional"></label>
+        <button type="submit">Block these dates</button>
+      </form>
+      <div class="msg" id="blockMsg"></div>
+    </div>
+
+    <div class="box">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Bookings</h2>
+        <div class="tabs"><button type="button" class="on" data-f="upcoming">Upcoming</button><button type="button" data-f="all">All</button></div>
+      </div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>Dates</th><th>Status</th><th>Renter</th><th>Amount</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <div class="muted" style="margin-top:10px">Cancelling here frees the dates on the calendar. To refund a renter, open the payment in your Stripe dashboard and click Refund.</div>
+      <div class="msg" id="listMsg"></div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const C = window.RENTAL_CONFIG || {};
+  const api = (C.apiBase || "").replace(/\/$/, "");
+  const $ = id => document.getElementById(id);
+  $("hdr").textContent = (C.business || "") + " · Manage rentals";
+  let pw = sessionStorage.getItem("adminpw") || "";
+  let filter = "upcoming", data = null;
+  const money = c => "$" + (c / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const toUTC = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+  const pretty = s => new Date(toUTC(s)).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" });
+
+  async function call(path, opts = {}) {
+    const r = await fetch(api + "/api/admin" + path, {
+      ...opts, headers: { "content-type": "application/json", authorization: "Bearer " + pw, ...(opts.headers || {}) },
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { sessionStorage.removeItem("adminpw"); pw = ""; $("app").hidden = true; $("login").hidden = false; throw new Error("Wrong password."); }
+    if (!r.ok) throw new Error(j.error || "Something went wrong.");
+    return j;
+  }
+
+  function cell(tr, text, cls) { const td = document.createElement("td"); if (cls) td.className = cls; if (text instanceof Node) td.appendChild(text); else td.textContent = text; tr.appendChild(td); return td; }
+
+  function render() {
+    const tb = $("rows"); tb.textContent = "";
+    const today = data.today, now = data.now;
+    const list = data.bookings.filter(b => {
+      const live = b.status === "confirmed" || b.status === "conflict" || (b.status === "pending" && b.hold_expires > now);
+      return filter === "all" ? true : live && b.end_date >= today;
+    });
+    let up = 0, days = 0, rev = 0;
+    data.bookings.forEach(b => { if (b.kind === "booking" && b.status === "confirmed" && b.end_date >= today) { up++; days += b.days || 0; rev += b.amount_cents || 0; } });
+    $("st-up").textContent = up; $("st-days").textContent = days; $("st-rev").textContent = money(rev);
+    if (!list.length) { const tr = document.createElement("tr"); cell(tr, "Nothing here yet.").colSpan = 5; tb.appendChild(tr); return; }
+    list.forEach(b => {
+      const tr = document.createElement("tr");
+      const d = document.createElement("div"); d.textContent = pretty(b.start_date) + " → " + pretty(b.end_date);
+      const sub = document.createElement("div"); sub.className = "muted"; sub.textContent = b.kind === "block" ? (b.note || "Blocked by you") : `${b.days} day(s)`;
+      const wrap = document.createElement("div"); wrap.append(d, sub); cell(tr, wrap);
+      let st = b.kind === "block" && b.status === "confirmed" ? "blocked" : b.status;
+      if (b.status === "pending" && b.hold_expires <= now) st = "expired";
+      const tag = document.createElement("span"); tag.className = "tag " + (st === "blocked" ? "block" : st); tag.textContent = st === "pending" ? "in checkout" : st === "conflict" ? "paid, dates taken: refund in Stripe" : st; cell(tr, tag);
+      if (b.kind === "booking") {
+        const w = document.createElement("div");
+        const n = document.createElement("div"); n.textContent = b.name || "";
+        const e = document.createElement("div"); e.className = "muted"; e.textContent = [b.email, b.phone].filter(Boolean).join(" · ");
+        w.append(n, e);
+        if (b.note) { const nt = document.createElement("div"); nt.className = "muted"; nt.textContent = "Note: " + b.note; w.appendChild(nt); }
+        cell(tr, w);
+        cell(tr, b.amount_cents ? money(b.amount_cents) : "");
+      } else { cell(tr, ""); cell(tr, ""); }
+      const act = cell(tr, "");
+      if ((b.status === "confirmed" || (b.status === "pending" && b.hold_expires > now)) && b.end_date >= today) {
+        const btn = document.createElement("button"); btn.className = "ghost"; btn.textContent = b.kind === "block" ? "Unblock" : "Cancel";
+        btn.onclick = async () => {
+          const what = b.kind === "block" ? "Unblock these dates?" : `Cancel ${b.name}'s booking? This frees the dates. Refund them separately in Stripe.`;
+          if (!confirm(what)) return;
+          btn.disabled = true;
+          try { await call("/cancel", { method: "POST", body: JSON.stringify({ id: b.id }) }); await load(); }
+          catch (err) { $("listMsg").className = "msg err"; $("listMsg").textContent = err.message; btn.disabled = false; }
+        };
+        act.appendChild(btn);
+      }
+      tb.appendChild(tr);
+    });
+  }
+
+  async function load() {
+    try { data = await call("/bookings"); render(); $("listMsg").textContent = ""; }
+    catch (e) { $("listMsg").className = "msg err"; $("listMsg").textContent = e.message; }
+  }
+
+  async function signIn() {
+    try { data = await call("/bookings"); sessionStorage.setItem("adminpw", pw); $("login").hidden = true; $("app").hidden = false; render(); }
+    catch (e) { $("loginMsg").textContent = api ? e.message : "The booking backend isn't connected yet (apiBase in config.js)."; }
+  }
+
+  $("loginForm").onsubmit = e => { e.preventDefault(); pw = $("pw").value; $("pw").value = ""; signIn(); };
+  $("blockForm").onsubmit = async e => {
+    e.preventDefault();
+    const m = $("blockMsg"); m.className = "msg"; m.textContent = "";
+    try {
+      await call("/block", { method: "POST", body: JSON.stringify({ start: $("bStart").value, end: $("bEnd").value, note: $("bNote").value }) });
+      m.className = "msg"; m.style.color = "var(--ok)"; m.textContent = "Blocked. Those dates now show as booked on your site.";
+      $("bNote").value = ""; await load();
+    } catch (err) { m.className = "msg err"; m.style.color = ""; m.textContent = err.message; }
+  };
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+    filter = b.dataset.f; document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b)); render();
+  });
+  if (pw) signIn();
+  setInterval(() => { if (!document.hidden && !$("app").hidden) load(); }, 60000);
+})();
+</script>
+</body>
+</html>
