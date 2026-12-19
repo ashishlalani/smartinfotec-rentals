@@ -15,7 +15,7 @@ window.RENTAL_CONFIG = {
   contactPhone: "",
 
   // Photos: upload files into the photos/ folder on GitHub and list them here, e.g. ["photos/front.jpg", "photos/interior.jpg"]
-  photos: [],
+  photos: ["photos/z4-front.jpg"],
 
   // Edit to match your car exactly
   features: ["Convertible roadster", "2 seats", "Automatic", "Premium fuel"],
