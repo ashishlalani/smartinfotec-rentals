@@ -24,15 +24,16 @@
   .brand span { color: #7fb0ff; }
   .bar small { color: #b8c2cc; }
   .hero { position: relative; border-radius: 18px; overflow: hidden; margin: 24px 0; min-height: 320px; background: #1b2430; }
+  .hero.has-photo { min-height: 0; }
   .hero .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column;
     background: radial-gradient(1200px 400px at 20% 110%, #0b5fff55, transparent), linear-gradient(135deg, #1b2430, #2c3a4c); color: #c9d4df; }
   .hero .ph svg { width: 260px; max-width: 70%; opacity: .9; }
-  .hero img { width: 100%; height: 420px; object-fit: cover; display: block; }
+  .hero img { width: 100%; height: auto; aspect-ratio: 16 / 10; max-height: 640px; object-fit: cover; display: block; }
   .thumbs { display: flex; gap: 8px; margin-top: -12px; margin-bottom: 20px; overflow-x: auto; }
   .thumbs img { width: 96px; height: 64px; object-fit: cover; border-radius: 8px; cursor: pointer; opacity: .75; border: 2px solid transparent; }
   .thumbs img.on { opacity: 1; border-color: var(--accent); }
   .grid { display: grid; grid-template-columns: 1fr 420px; gap: 28px; align-items: start; }
-  @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } .hero img { height: 260px; } }
+  @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
   .title h1 { margin: 0 0 4px; font-size: 34px; }
   .title p { margin: 0; color: var(--muted); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
@@ -215,7 +216,7 @@
   // photos
   const photos = (C.photos || []).filter(p => typeof p === "string" && p);
   if (photos.length) {
-    $("ph").remove();
+    $("ph").remove(); $("hero").classList.add("has-photo");
     const big = document.createElement("img"); big.alt = C.car + " photo"; big.src = photos[0]; $("hero").appendChild(big);
     if (photos.length > 1) photos.forEach((p, i) => {
       const t = document.createElement("img"); t.src = p; t.alt = ""; if (i === 0) t.className = "on";
